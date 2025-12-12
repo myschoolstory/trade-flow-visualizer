@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asia Biomass Trade Flow | Vietnam Wood Pellets</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <style>
+        #map { height: 100vh; width: 100%; background: #1a1a1a; }
+        .trade-route {
+            stroke-dasharray: 5, 5;
+            animation: dash 20s linear infinite;
+        }
+        @keyframes dash {
+            to { stroke-dashoffset: -100; }
+        }
+        .vessel {
+            filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.8));
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .dark-glass {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            color: white;
+        }
+        .stat-card {
+            border-left: 4px solid #10b981;
+        }
+        .vessel {
+            transition: r 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 overflow-hidden">
+
+    <div id="map"></div>
+
+    <!-- UI Overlay -->
+    <div class="absolute top-6 left-6 z-[1000] w-96 flex flex-col gap-4">
+        <div class="dark-glass p-6 rounded-xl shadow-2xl relative overflow-hidden">
+            <div id="year-bg" class="absolute -top-4 -right-4 text-7xl font-black text-white/5 pointer-events-none">2024</div>
+            <h1 class="text-2xl font-bold mb-2">Asia Biomass Trade Flow</h1>
+            <p class="text-gray-300 text-sm mb-4">Tracking Wood Pellet exports from Vietnam to Japan & South Korea.</p>
+            
+            <div class="flex items-center gap-2 mb-6">
+                <div class="flex flex-1 justify-between items-center bg-gray-800 p-1 rounded-lg">
+                    <button onclick="setYear(2020)" class="year-btn px-3 py-1 rounded text-xs transition-all hover:bg-gray-700" id="btn-2020">2020</button>
+                    <button onclick="setYear(2021)" class="year-btn px-3 py-1 rounded text-xs transition-all hover:bg-gray-700" id="btn-2021">2021</button>
+                    <button onclick="setYear(2022)" class="year-btn px-3 py-1 rounded text-xs transition-all hover:bg-gray-700" id="btn-2022">2022</button>
+                    <button onclick="setYear(2023)" class="year-btn px-3 py-1 rounded text-xs transition-all hover:bg-gray-700" id="btn-2023">2023</button>
+                    <button onclick="setYear(2024)" class="year-btn px-3 py-1 rounded text-xs transition-all hover:bg-gray-700" id="btn-2024">2024</button>
+                </div>
+                <button id="play-btn" onclick="togglePlay()" class="bg-emerald-500 hover:bg-emerald-400 p-2 rounded-lg transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                </button>
+            </div>
+
+            <div id="policy-content">
+                <h3 class="text-emerald-400 font-semibold mb-1">Policy Context</h3>
+                <p id="policy-desc" class="text-sm text-gray-300 leading-relaxed">
+                    Loading data...
+                </p>
+            </div>
+        </div>
+
+        <div class="dark-glass p-6 rounded-xl shadow-2xl">
+            <h3 class="text-gray-400 text-xs uppercase tracking-wider font-bold mb-3">Export Volumes (MT)</h3>
+            <div class="space-y-4">
+                <div>
+                    <div class="flex justify-between text-sm mb-1">
+                        <span>Vietnam → Japan</span>
+                        <span id="vol-japan" class="font-mono text-emerald-400">0</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                        <div id="bar-japan" class="bg-emerald-500 h-full transition-all duration-1000" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-sm mb-1">
+                        <span>Vietnam → South Korea</span>
+                        <span id="vol-korea" class="font-mono text-blue-400">0</span>
+                    </div>
+                    <div class="w-full bg-gray-700 h-2 rounded-full overflow-hidden">
+                        <div id="bar-korea" class="bg-blue-500 h-full transition-all duration-1000" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Legend -->
+    <div class="absolute bottom-6 right-6 z-[1000] dark-glass p-4 rounded-lg text-xs space-y-2">
+        <div class="flex items-center gap-2">
+            <div class="w-3 h-3 bg-emerald-500 rounded-full"></div>
+            <span>Japan Route</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <div class="w-3 h-3 bg-blue-500 rounded-full"></div>
+            <span>South Korea Route</span>
+        </div>
+        <div class="flex items-center gap-2">
+            <div class="w-3 h-3 border-t-2 border-dashed border-white"></div>
+            <span>Active Trade Flow</span>
+        </div>
+    </div>
+
+    <script>
+        const tradeData = {
+            2020: {
+                japan: 1.6, // in Million Tonnes
+                korea: 1.8,
+                policy: "Japan's Feed-in-Tariff (FIT) program drives initial demand. South Korea relies heavily on RPS (Renewable Portfolio Standard) quotas.",
+                japanVessels: 4,
+                koreaVessels: 5
+            },
+            2021: {
+                japan: 2.1,
+                korea: 1.9,
+                policy: "Post-COVID recovery increases shipping activity. Japan expands dedicated biomass power plant capacity.",
+                japanVessels: 6,
+                koreaVessels: 5
+            },
+            2022: {
+                japan: 2.9,
+                korea: 2.2,
+                policy: "Global energy crisis spiked fossil fuel prices, making wood pellets more competitive. SK increases RPS requirement to 12.5%.",
+                japanVessels: 8,
+                koreaVessels: 6
+            },
+            2023: {
+                japan: 3.4,
+                korea: 1.7,
+                policy: "Sustainability compliance (FSC/GGL) becomes stricter. Japan's demand surges as new plants come online; SK shifts slightly toward domestic sources.",
+                japanVessels: 10,
+                koreaVessels: 4
+            },
+            2024: {
+                japan: 3.8,
+                korea: 1.6,
+                policy: "Vietnam solidifies position as top global exporter. Japan implements new efficiency standards for co-firing power plants.",
+                japanVessels: 12,
+                koreaVessels: 4
+            }
+        };
+
+        // Initialize Map
+        const map = L.map('map', {
+            zoomControl: false,
+            attributionControl: false
+        }).setView([20, 115], 5);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+        }).addTo(map);
+
+        // Coordinates
+        const ports = {
+            vietnam_south: [10.7626, 106.6602], // Ho Chi Minh
+            vietnam_central: [16.0544, 108.2022], // Da Nang
+            japan_tokyo: [35.6762, 139.6503],
+            japan_osaka: [34.6937, 135.5023],
+            korea_busan: [35.1796, 129.0756],
+            korea_incheon: [37.4563, 126.7052]
+        };
+
+        let currentYear = 2024;
+        let routeLayers = [];
+        let isPlaying = false;
+        let playInterval;
+
+        function togglePlay() {
+            const btn = document.getElementById('play-btn');
+            if (isPlaying) {
+                clearInterval(playInterval);
+                btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-play"><polygon points="5 3 19 12 5 21 5 3"/></svg>`;
+            } else {
+                btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-pause"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`;
+                playInterval = setInterval(() => {
+                    let nextYear = currentYear + 1;
+                    if (nextYear > 2024) nextYear = 2020;
+                    setYear(nextYear);
+                }, 4000);
+            }
+            isPlaying = !isPlaying;
+        }
+
+        function getCurvePoints(start, end) {
+            const latlngs = [];
+            const offsetX = end[1] - start[1];
+            const offsetY = end[0] - start[0];
+            const r = Math.sqrt(Math.pow(offsetX, 2) + Math.pow(offsetY, 2));
+            const theta = Math.atan2(offsetY, offsetX);
+            const thetaOffset = 0.2; // Curve intensity
+
+            for (let i = 0; i <= 100; i++) {
+                const t = i / 100;
+                const curveX = (1 - t) * start[1] + t * end[1] + (Math.sin(Math.PI * t) * r * 0.15);
+                const curveY = (1 - t) * start[0] + t * end[0] + (Math.sin(Math.PI * t) * r * -0.05);
+                latlngs.push([curveY, curveX]);
+            }
+            return latlngs;
+        }
+
+        function createRoute(start, end, color, vesselCount) {
+            const curve = getCurvePoints(start, end);
+            const path = L.polyline(curve, {
+                color: color,
+                weight: 2,
+                opacity: 0.4,
+                className: 'trade-route'
+            }).addTo(map);
+            routeLayers.push(path);
+
+            // Animate ships
+            for (let i = 0; i < vesselCount; i++) {
+                const ship = L.circleMarker(start, {
+                    radius: 3,
+                    color: '#fff',
+                    fillColor: color,
+                    fillOpacity: 1,
+                    weight: 1,
+                    className: 'vessel'
+                }).addTo(map);
+                
+                routeLayers.push(ship);
+                
+                const duration = 5000 + Math.random() * 5000;
+                const delay = Math.random() * 5000;
+                
+                setTimeout(() => {
+                    animateShip(ship, curve, duration);
+                }, delay);
+            }
+        }
+
+        function animateShip(ship, path, duration) {
+            let start = null;
+            function step(timestamp) {
+                if (!ship._map) return; // Stop if ship removed
+                if (!start) start = timestamp;
+                const progress = (timestamp - start) / duration;
+                
+                if (progress < 1) {
+                    const idx = Math.floor(progress * (path.length - 1));
+                    ship.setLatLng(path[idx]);
+                    requestAnimationFrame(step);
+                } else {
+                    start = null;
+                    requestAnimationFrame(step);
+                }
+            }
+            requestAnimationFrame(step);
+        }
+
+        function clearMap() {
+            routeLayers.forEach(layer => map.removeLayer(layer));
+            routeLayers = [];
+        }
+
+        function setYear(year) {
+            currentYear = year;
+            const data = tradeData[year];
+            
+            // Update UI
+            document.querySelectorAll('.year-btn').forEach(btn => {
+                btn.classList.remove('bg-emerald-600', 'text-white');
+                btn.classList.add('text-gray-400', 'bg-transparent');
+            });
+            const activeBtn = document.getElementById(`btn-${year}`);
+            activeBtn.classList.add('bg-emerald-600', 'text-white');
+            activeBtn.classList.remove('text-gray-400', 'bg-transparent');
+
+            document.getElementById('year-bg').innerText = year;
+
+            const policyDesc = document.getElementById('policy-desc');
+            policyDesc.style.opacity = 0;
+            setTimeout(() => {
+                policyDesc.innerText = data.policy;
+                policyDesc.style.opacity = 1;
+            }, 200);
+
+            document.getElementById('vol-japan').innerText = data.japan.toFixed(1) + "M";
+            document.getElementById('vol-korea').innerText = data.korea.toFixed(1) + "M";
+            
+            // Max volume for scaling is approx 4M
+            document.getElementById('bar-japan').style.width = (data.japan / 4 * 100) + "%";
+            document.getElementById('bar-korea').style.width = (data.korea / 4 * 100) + "%";
+
+            // Update Map
+            clearMap();
+            
+            // Japan Routes
+            createRoute(ports.vietnam_central, ports.japan_osaka, '#10b981', Math.floor(data.japanVessels / 2));
+            createRoute(ports.vietnam_south, ports.japan_tokyo, '#10b981', Math.ceil(data.japanVessels / 2));
+            
+            // Korea Routes
+            createRoute(ports.vietnam_central, ports.korea_busan, '#3b82f6', Math.floor(data.koreaVessels / 2));
+            createRoute(ports.vietnam_south, ports.korea_incheon, '#3b82f6', Math.ceil(data.koreaVessels / 2));
+        }
+
+        // Add Vietnam and Recipient markers
+        function addStaticMarkers() {
+            const locations = [
+                { pos: ports.vietnam_south, name: "Ho Chi Minh City, VN", color: "#f59e0b" },
+                { pos: ports.vietnam_central, name: "Da Nang, VN", color: "#f59e0b" },
+                { pos: ports.japan_tokyo, name: "Tokyo, JP", color: "#10b981" },
+                { pos: ports.korea_incheon, name: "Incheon, KR", color: "#3b82f6" }
+            ];
+
+            locations.forEach(loc => {
+                L.circleMarker(loc.pos, {
+                    radius: 5,
+                    color: loc.color,
+                    fillOpacity: 1
+                }).addTo(map).bindTooltip(loc.name, { permanent: false, direction: 'top' });
+            });
+        }
+
+        addStaticMarkers();
+        setYear(2024);
+
+    </script>
+</body>
+</html>
